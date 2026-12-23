@@ -38,14 +38,91 @@ if (!(Test-Administrator)) {
 # ---------------- CONFIGURATION -----------------------------
 
 $AppList = @(
-    [PSCustomObject]@{ Number=1; Name='CaiDatFont'; Id='FONT_CUSTOM' }
-    [PSCustomObject]@{ Number=2; Name='Google Chrome'; Id='Google.Chrome' }
-    [PSCustomObject]@{ Number=3; Name='K-Lite Codec Pack Standard'; Id='CodecGuide.K-LiteCodecPack.Standard' }
-    [PSCustomObject]@{ Number=4; Name='PicView'; Id='Ruben2776.PicView' }
-    [PSCustomObject]@{ Number=5; Name='SumatraPDF'; Id='SumatraPDF.SumatraPDF' }
-    [PSCustomObject]@{ Number=6; Name='UniKey'; Id='UniKey.UniKey' }
-    [PSCustomObject]@{ Number=7; Name='WinRAR'; Id='RARLab.WinRAR' }
-    [PSCustomObject]@{ Number=8; Name='Zalo'; Id='VNGCorp.Zalo' }
+    [PSCustomObject]@{
+        Number          = 1
+        Name            = 'CaiDatFont'
+        Id              = 'FONT_CUSTOM'
+        RegistryPattern = $null
+        ExePaths        = @()
+    }
+    [PSCustomObject]@{
+        Number          = 2
+        Name            = 'Google Chrome'
+        Id              = 'Google.Chrome'
+        RegistryPattern = '^Google Chrome(\s+\d|\s*\(|$)'
+        ExePaths        = @(
+            "$env:ProgramFiles\Google\Chrome\Application\chrome.exe",
+            "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe",
+            "$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe"
+        )
+    }
+    [PSCustomObject]@{
+        Number          = 3
+        Name            = 'K-Lite Codec Pack Standard'
+        Id              = 'CodecGuide.K-LiteCodecPack.Standard'
+        RegistryPattern = '^K-Lite Codec Pack'
+        ExePaths        = @(
+            "${env:ProgramFiles(x86)}\K-Lite Codec Pack\MPC-HC64\mpc-hc64.exe",
+            "$env:ProgramFiles\K-Lite Codec Pack\MPC-HC64\mpc-hc64.exe"
+        )
+    }
+    [PSCustomObject]@{
+        Number          = 4
+        Name            = 'PicView'
+        Id              = 'Ruben2776.PicView'
+        RegistryPattern = '^PicView(\s|$)'
+        ExePaths        = @(
+            "$env:ProgramFiles\PicView\PicView.exe",
+            "${env:ProgramFiles(x86)}\PicView\PicView.exe",
+            "$env:LOCALAPPDATA\Programs\PicView\PicView.exe",
+            "$env:LOCALAPPDATA\PicView\PicView.exe"
+        )
+    }
+    [PSCustomObject]@{
+        Number          = 5
+        Name            = 'SumatraPDF'
+        Id              = 'SumatraPDF.SumatraPDF'
+        RegistryPattern = '^SumatraPDF(\s|$)'
+        ExePaths        = @(
+            "$env:ProgramFiles\SumatraPDF\SumatraPDF.exe",
+            "${env:ProgramFiles(x86)}\SumatraPDF\SumatraPDF.exe",
+            "$env:LOCALAPPDATA\SumatraPDF\SumatraPDF.exe"
+        )
+    }
+    [PSCustomObject]@{
+        Number          = 6
+        Name            = 'UniKey'
+        Id              = 'UniKey.UniKey'
+        RegistryPattern = '^UniKey(\s|$)'
+        ExePaths        = @(
+            "$env:ProgramFiles\UniKey\UniKeyNT.exe",
+            "${env:ProgramFiles(x86)}\UniKey\UniKeyNT.exe",
+            "$env:LOCALAPPDATA\UniKey\UniKeyNT.exe",
+            "$env:LOCALAPPDATA\Programs\UniKey\UniKeyNT.exe",
+            "$env:SystemDrive\UniKey\UniKeyNT.exe"
+        )
+    }
+    [PSCustomObject]@{
+        Number          = 7
+        Name            = 'WinRAR'
+        Id              = 'RARLab.WinRAR'
+        RegistryPattern = '^WinRAR(\s|$)'
+        ExePaths        = @(
+            "$env:ProgramFiles\WinRAR\WinRAR.exe",
+            "${env:ProgramFiles(x86)}\WinRAR\WinRAR.exe"
+        )
+    }
+    [PSCustomObject]@{
+        Number          = 8
+        Name            = 'Zalo'
+        Id              = 'VNGCorp.Zalo'
+        RegistryPattern = '^Zalo(\s|$)'
+        ExePaths        = @(
+            "$env:LOCALAPPDATA\Programs\Zalo\Zalo.exe",
+            "$env:ProgramFiles\Zalo\Zalo.exe",
+            "${env:ProgramFiles(x86)}\Zalo\Zalo.exe"
+        )
+    }
 )
 
 $FontDownloadUrl = 'https://github.com/iplus9x/vinhtran-setup/releases/download/v1.0/caidatfont.exe'
@@ -91,7 +168,7 @@ function Add-Result {
     )
 
     $script:Results += [PSCustomObject]@{
-        Name = $Name
+        Name   = $Name
         Status = $Status
         Detail = $Detail
     }
@@ -361,8 +438,72 @@ function Invoke-Winget {
 
     return [PSCustomObject]@{
         ExitCode = $Code
-        Output = ($Output | Out-String)
+        Output   = ($Output | Out-String)
     }
+}
+
+# ---------------- FIND UNIKEY EXECUTABLE --------------------
+
+function Find-UniKeyExecutable {
+
+    $Shell = New-Object -ComObject WScript.Shell
+
+    # 1. Check Start Menu shortcuts
+    $StartMenuPaths = @(
+        [Environment]::GetFolderPath('StartMenu'),
+        [Environment]::GetFolderPath('CommonStartMenu')
+    )
+
+    foreach ($StartMenu in $StartMenuPaths) {
+
+        if (!$StartMenu -or !(Test-Path -LiteralPath $StartMenu)) {
+            continue
+        }
+
+        $Links = Get-ChildItem -LiteralPath $StartMenu `
+            -Filter '*.lnk' -Recurse -ErrorAction SilentlyContinue
+
+        foreach ($Link in $Links) {
+            if ($Link.BaseName -match 'UniKey') {
+                try {
+                    $Existing = $Shell.CreateShortcut($Link.FullName)
+                    if ($Existing.TargetPath -and (Test-Path -LiteralPath $Existing.TargetPath)) {
+                        return $Existing.TargetPath
+                    }
+                }
+                catch {}
+            }
+        }
+    }
+
+    # 2. Check common UniKey installation folders
+    $CommonPaths = @(
+        "$env:ProgramFiles\UniKey\UniKeyNT.exe",
+        "${env:ProgramFiles(x86)}\UniKey\UniKeyNT.exe",
+        "$env:LOCALAPPDATA\UniKey\UniKeyNT.exe",
+        "$env:LOCALAPPDATA\Programs\UniKey\UniKeyNT.exe",
+        "$env:SystemDrive\UniKey\UniKeyNT.exe"
+    )
+
+    foreach ($Path in $CommonPaths) {
+        if ($Path -and (Test-Path -LiteralPath $Path)) {
+            return $Path
+        }
+    }
+
+    # 3. Check WinGet Packages folder
+    $WingetPkgRoot = Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Packages'
+    if (Test-Path -LiteralPath $WingetPkgRoot) {
+        $Found = Get-ChildItem -LiteralPath $WingetPkgRoot `
+            -Filter 'UniKeyNT.exe' -File -Recurse -ErrorAction SilentlyContinue |
+            Select-Object -First 1
+
+        if ($Found) {
+            return $Found.FullName
+        }
+    }
+
+    return $null
 }
 
 # ---------------- CHECK INSTALLED PACKAGE -------------------
@@ -390,69 +531,115 @@ function Test-WingetInstalled {
     return ($Check.Output -match $Pattern)
 }
 
-# ---------------- INSTALL / UPGRADE APP ----------------------
+function Get-InstalledAppInfo {
+
+    param([PSCustomObject]$App)
+
+    # 1. Check known executable paths (fast, catches manual/portable installs)
+    if ($App.ExePaths) {
+        foreach ($Path in $App.ExePaths) {
+            if ($Path -and (Test-Path -LiteralPath $Path)) {
+                return [PSCustomObject]@{
+                    Installed = $true
+                    Source    = "File: $Path"
+                }
+            }
+        }
+    }
+
+    # 2. Check Windows Uninstall Registry keys (64-bit, 32-bit, current user)
+    if ($App.RegistryPattern) {
+
+        $UninstallRoots = @(
+            'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall',
+            'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall',
+            'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall'
+        )
+
+        foreach ($Root in $UninstallRoots) {
+
+            if (!(Test-Path $Root)) {
+                continue
+            }
+
+            try {
+                $Match = Get-ChildItem -Path $Root -ErrorAction SilentlyContinue |
+                    ForEach-Object {
+                        Get-ItemProperty -LiteralPath $_.PSPath -ErrorAction SilentlyContinue
+                    } |
+                    Where-Object {
+                        $_.DisplayName -and ($_.DisplayName -match $App.RegistryPattern)
+                    } |
+                    Select-Object -First 1
+
+                if ($Match) {
+                    $Label = if ($Match.DisplayVersion) {
+                        "$($Match.DisplayName) ($($Match.DisplayVersion))"
+                    }
+                    else {
+                        $Match.DisplayName
+                    }
+
+                    return [PSCustomObject]@{
+                        Installed = $true
+                        Source    = "Registry: $Label"
+                    }
+                }
+            }
+            catch {
+                Write-Log "Registry scan warning ($Root): $($_.Exception.Message)" 'WARNING'
+            }
+        }
+    }
+
+    # 3. Extra check for UniKey via Start Menu / WinGet Packages
+    if ($App.Id -eq 'UniKey.UniKey') {
+        $UniKeyExe = Find-UniKeyExecutable
+        if ($UniKeyExe) {
+            return [PSCustomObject]@{
+                Installed = $true
+                Source    = "UniKey: $UniKeyExe"
+            }
+        }
+    }
+
+    # 4. Fallback: check WinGet package list
+    if (Test-WingetInstalled -PackageId $App.Id) {
+        return [PSCustomObject]@{
+            Installed = $true
+            Source    = "WinGet: $($App.Id)"
+        }
+    }
+
+    return [PSCustomObject]@{
+        Installed = $false
+        Source    = ''
+    }
+}
+
+# ---------------- INSTALL APP (SKIP IF EXISTS) --------------
 
 function Install-WingetApp {
 
-    param(
-        [string]$Name,
-        [string]$PackageId
-    )
+    param([PSCustomObject]$App)
 
-    Show-Status "Checking $Name..."
+    Show-Status "Checking $($App.Name)..."
 
     try {
 
-        $Installed = Test-WingetInstalled -PackageId $PackageId
+        $Check = Get-InstalledAppInfo -App $App
 
-        if ($Installed) {
-
-            Show-Status "Checking updates for $Name..."
-
-            $Upgrade = Invoke-Winget -Arguments @(
-                'upgrade',
-                '--id', $PackageId,
-                '--exact',
-                '--source', 'winget',
-                '--silent',
-                '--accept-package-agreements',
-                '--accept-source-agreements',
-                '--disable-interactivity'
-            )
-
-            if ($Upgrade.ExitCode -eq 0) {
-
-                if (Test-WingetInstalled -PackageId $PackageId) {
-                    Add-Result $Name 'SUCCESS' 'Upgrade command completed.'
-                }
-                else {
-                    Add-Result $Name 'FAILED' 'Package verification failed after upgrade.'
-                }
-
-                return
-            }
-
-            if ($Upgrade.ExitCode -eq -1978335189) {
-
-                if (Test-WingetInstalled -PackageId $PackageId) {
-                    Add-Result $Name 'UP TO DATE' 'No applicable update available.'
-                }
-                else {
-                    Add-Result $Name 'FAILED' 'Package could not be verified.'
-                }
-
-                return
-            }
-
-            Add-Result $Name 'FAILED' "Upgrade exit code: $($Upgrade.ExitCode)"
+        if ($Check.Installed) {
+            Write-Host "  [SKIP] $($App.Name) is already installed ($($Check.Source))." -ForegroundColor Yellow
+            Add-Result $App.Name 'SKIPPED' "Already installed ($($Check.Source))."
             return
         }
 
-        Show-Status "Installing $Name..."
+        Show-Status "Installing $($App.Name)..."
 
         $Install = Invoke-Winget -Arguments @(
             'install',
-            '--id', $PackageId,
+            '--id', $App.Id,
             '--exact',
             '--source', 'winget',
             '--silent',
@@ -463,11 +650,14 @@ function Install-WingetApp {
 
         if ($Install.ExitCode -eq 0) {
 
-            if (Test-WingetInstalled -PackageId $PackageId) {
-                Add-Result $Name 'SUCCESS' 'Install command completed and package detected.'
+            Start-Sleep -Seconds 2
+            $Verify = Get-InstalledAppInfo -App $App
+
+            if ($Verify.Installed) {
+                Add-Result $App.Name 'SUCCESS' "Installed and verified ($($Verify.Source))."
             }
             else {
-                Add-Result $Name 'CHECK' 'Installer returned success but package detection failed.'
+                Add-Result $App.Name 'CHECK' 'Installer returned success but package detection failed.'
             }
 
             return
@@ -475,20 +665,22 @@ function Install-WingetApp {
 
         if ($Install.ExitCode -eq -1978335189) {
 
-            if (Test-WingetInstalled -PackageId $PackageId) {
-                Add-Result $Name 'UP TO DATE' 'Package already installed.'
+            $Verify = Get-InstalledAppInfo -App $App
+
+            if ($Verify.Installed) {
+                Add-Result $App.Name 'SKIPPED' "Already installed ($($Verify.Source))."
             }
             else {
-                Add-Result $Name 'FAILED' 'No applicable operation and package not detected.'
+                Add-Result $App.Name 'FAILED' 'No applicable operation and package not detected.'
             }
 
             return
         }
 
-        Add-Result $Name 'FAILED' "Install exit code: $($Install.ExitCode)"
+        Add-Result $App.Name 'FAILED' "Install exit code: $($Install.ExitCode)"
     }
     catch {
-        Add-Result $Name 'FAILED' $_.Exception.Message
+        Add-Result $App.Name 'FAILED' $_.Exception.Message
     }
 }
 
@@ -582,7 +774,7 @@ function Install-CustomFont {
 
 function Create-UniKeyShortcut {
 
-    Show-Status 'Creating UniKey Desktop shortcut...'
+    Show-Status 'Checking UniKey Desktop shortcut...'
 
     try {
 
@@ -592,70 +784,20 @@ function Create-UniKeyShortcut {
             throw 'Desktop folder not found.'
         }
 
-        $Shell = New-Object -ComObject WScript.Shell
+        $ShortcutPath = Join-Path $Desktop 'UniKey.lnk'
 
-        $ExePath = $null
-
-        $StartMenuPaths = @(
-            [Environment]::GetFolderPath('StartMenu'),
-            [Environment]::GetFolderPath('CommonStartMenu')
-        )
-
-        foreach ($StartMenu in $StartMenuPaths) {
-
-            if (!$StartMenu -or !(Test-Path $StartMenu)) {
-                continue
-            }
-
-            $Links = Get-ChildItem -Path $StartMenu `
-                -Filter '*.lnk' -Recurse -ErrorAction SilentlyContinue
-
-            foreach ($Link in $Links) {
-
-                if ($Link.BaseName -match 'UniKey') {
-
-                    $Existing = $Shell.CreateShortcut($Link.FullName)
-
-                    if ($Existing.TargetPath -and (Test-Path $Existing.TargetPath)) {
-                        $ExePath = $Existing.TargetPath
-                        break
-                    }
-                }
-            }
-
-            if ($ExePath) { break }
+        if (Test-Path -LiteralPath $ShortcutPath) {
+            Add-Result 'UniKey Shortcut' 'SKIPPED' 'Desktop shortcut already exists.'
+            return
         }
 
-        if (!$ExePath) {
+        $ExePath = Find-UniKeyExecutable
 
-            $Roots = @(
-                (Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Packages'),
-                $env:ProgramFiles,
-                ${env:ProgramFiles(x86)},
-                $env:LOCALAPPDATA
-            ) | Where-Object { $_ -and (Test-Path $_) }
-
-            foreach ($Root in $Roots) {
-
-                $Found = Get-ChildItem -Path $Root `
-                    -Filter 'UniKeyNT.exe' `
-                    -File -Recurse `
-                    -ErrorAction SilentlyContinue |
-                    Select-Object -First 1
-
-                if ($Found) {
-                    $ExePath = $Found.FullName
-                    break
-                }
-            }
-        }
-
-        if (!$ExePath -or !(Test-Path $ExePath)) {
+        if (!$ExePath -or !(Test-Path -LiteralPath $ExePath)) {
             throw 'UniKeyNT.exe could not be located.'
         }
 
-        $ShortcutPath = Join-Path $Desktop 'UniKey.lnk'
-
+        $Shell = New-Object -ComObject WScript.Shell
         $Shortcut = $Shell.CreateShortcut($ShortcutPath)
         $Shortcut.TargetPath = $ExePath
         $Shortcut.WorkingDirectory = Split-Path $ExePath
@@ -727,17 +869,19 @@ function Run-SelectedApps {
             Install-CustomFont
         }
         else {
-            Install-WingetApp -Name $App.Name -PackageId $App.Id
+            Install-WingetApp -App $App
         }
     }
 
-    $UniKeySelected = @(
-        $Selection | Where-Object { $_.Id -eq 'UniKey.UniKey' }
-    ).Count -gt 0
+    $UniKeyApp = $Selection |
+        Where-Object { $_.Id -eq 'UniKey.UniKey' } |
+        Select-Object -First 1
 
-    if ($UniKeySelected) {
+    if ($UniKeyApp) {
 
-        if (Test-WingetInstalled -PackageId 'UniKey.UniKey') {
+        $UniKeyCheck = Get-InstalledAppInfo -App $UniKeyApp
+
+        if ($UniKeyCheck.Installed) {
             Create-UniKeyShortcut
         }
         else {
@@ -757,10 +901,9 @@ function Run-SelectedApps {
 
         $Color = switch ($Result.Status) {
             'SUCCESS' { 'Green' }
-            'UP TO DATE' { 'Cyan' }
-            'CHECK' { 'Yellow' }
             'SKIPPED' { 'Yellow' }
-            default { 'Red' }
+            'CHECK'   { 'Cyan' }
+            default   { 'Red' }
         }
 
         Write-Host "  [$($Result.Status)] $($Result.Name)" -ForegroundColor $Color
@@ -771,31 +914,29 @@ function Run-SelectedApps {
     }
 
     $SuccessCount = @(
-        $script:Results | Where-Object {
-            $_.Status -in @('SUCCESS','UP TO DATE')
-        }
+        $script:Results | Where-Object { $_.Status -eq 'SUCCESS' }
     ).Count
 
-    $FailureCount = @(
-        $script:Results | Where-Object {
-            $_.Status -eq 'FAILED'
-        }
+    $SkippedCount = @(
+        $script:Results | Where-Object { $_.Status -eq 'SKIPPED' }
     ).Count
 
     $CheckCount = @(
-        $script:Results | Where-Object {
-            $_.Status -eq 'CHECK'
-        }
+        $script:Results | Where-Object { $_.Status -eq 'CHECK' }
+    ).Count
+
+    $FailureCount = @(
+        $script:Results | Where-Object { $_.Status -eq 'FAILED' }
     ).Count
 
     Write-Host ''
     Write-Host '------------------------------------------------------------' -ForegroundColor DarkGray
-    Write-Host "  Successful: $SuccessCount | Needs checking: $CheckCount | Failed: $FailureCount" -ForegroundColor White
+    Write-Host "  Successful: $SuccessCount | Skipped: $SkippedCount | Needs checking: $CheckCount | Failed: $FailureCount" -ForegroundColor White
     Write-Host ''
     Write-Host "  Log: $LogFile" -ForegroundColor DarkGray
     Write-Host '------------------------------------------------------------' -ForegroundColor DarkGray
 
-    Write-Log "Finished. Successful=$SuccessCount; Check=$CheckCount; Failed=$FailureCount"
+    Write-Log "Finished. Successful=$SuccessCount; Skipped=$SkippedCount; Check=$CheckCount; Failed=$FailureCount"
 
     Write-Host ''
     Read-Host 'Press Enter to return to menu'
