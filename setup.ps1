@@ -35,7 +35,7 @@ if (!(Test-Administrator)) {
     }
 }
 
-# ---------------- CONFIGURATION -----------------------------
+# ---------------- CONFIGURATION (A-Z ORDER) -----------------
 
 $PaperBatRepo = 'TargetZero1/paperbat'
 $PaperBatTag = 'v1.1.4'
@@ -51,6 +51,20 @@ $AppList = @(
     }
     [PSCustomObject]@{
         Number          = 2
+        Name            = 'FluentCleaner'
+        Id              = 'Builtbybel.FluentCleaner'
+        RegistryPattern = '^FluentCleaner(\s|$)'
+        ExePaths        = @(
+            "$env:LOCALAPPDATA\Microsoft\WinGet\Links\FluentCleaner.exe",
+            "$env:ProgramFiles\WinGet\Links\FluentCleaner.exe",
+            "$env:ProgramFiles\FluentCleaner\FluentCleaner.exe",
+            "${env:ProgramFiles(x86)}\FluentCleaner\FluentCleaner.exe",
+            "$env:LOCALAPPDATA\Programs\FluentCleaner\FluentCleaner.exe",
+            "$env:LOCALAPPDATA\FluentCleaner\FluentCleaner.exe"
+        )
+    }
+    [PSCustomObject]@{
+        Number          = 3
         Name            = 'Google Chrome'
         Id              = 'Google.Chrome'
         RegistryPattern = '^Google Chrome(\s+\d|\s*\(|$)'
@@ -61,25 +75,13 @@ $AppList = @(
         )
     }
     [PSCustomObject]@{
-        Number          = 3
+        Number          = 4
         Name            = 'K-Lite Codec Pack Standard'
         Id              = 'CodecGuide.K-LiteCodecPack.Standard'
         RegistryPattern = '^K-Lite Codec Pack'
         ExePaths        = @(
             "${env:ProgramFiles(x86)}\K-Lite Codec Pack\MPC-HC64\mpc-hc64.exe",
             "$env:ProgramFiles\K-Lite Codec Pack\MPC-HC64\mpc-hc64.exe"
-        )
-    }
-    [PSCustomObject]@{
-        Number          = 4
-        Name            = 'PicView'
-        Id              = 'Ruben2776.PicView'
-        RegistryPattern = '^PicView(\s|$)'
-        ExePaths        = @(
-            "$env:ProgramFiles\PicView\PicView.exe",
-            "${env:ProgramFiles(x86)}\PicView\PicView.exe",
-            "$env:LOCALAPPDATA\Programs\PicView\PicView.exe",
-            "$env:LOCALAPPDATA\PicView\PicView.exe"
         )
     }
     [PSCustomObject]@{
@@ -96,6 +98,18 @@ $AppList = @(
     }
     [PSCustomObject]@{
         Number          = 6
+        Name            = 'PicView'
+        Id              = 'Ruben2776.PicView'
+        RegistryPattern = '^PicView(\s|$)'
+        ExePaths        = @(
+            "$env:ProgramFiles\PicView\PicView.exe",
+            "${env:ProgramFiles(x86)}\PicView\PicView.exe",
+            "$env:LOCALAPPDATA\Programs\PicView\PicView.exe",
+            "$env:LOCALAPPDATA\PicView\PicView.exe"
+        )
+    }
+    [PSCustomObject]@{
+        Number          = 7
         Name            = 'UniKey'
         Id              = 'UniKey.UniKey'
         RegistryPattern = '^UniKey(\s|$)'
@@ -108,7 +122,7 @@ $AppList = @(
         )
     }
     [PSCustomObject]@{
-        Number          = 7
+        Number          = 8
         Name            = 'WinRAR'
         Id              = 'RARLab.WinRAR'
         RegistryPattern = '^WinRAR(\s|$)'
@@ -118,7 +132,7 @@ $AppList = @(
         )
     }
     [PSCustomObject]@{
-        Number          = 8
+        Number          = 9
         Name            = 'Zalo'
         Id              = 'VNGCorp.Zalo'
         RegistryPattern = '^Zalo(\s|$)'
@@ -452,7 +466,60 @@ function Invoke-Winget {
     }
 }
 
-# ---------------- FIND UNIKEY EXECUTABLE --------------------
+# ---------------- FIND PORTABLE EXECUTABLES -----------------
+
+function Find-FluentCleanerExecutable {
+
+    # 1. Prefer real EXE inside WinGet Packages folder (keeps proper icon and WorkingDirectory for .ini rules)
+    $PackageRoots = @(
+        (Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Packages'),
+        (Join-Path $env:ProgramFiles 'WinGet\Packages')
+    )
+
+    foreach ($Root in $PackageRoots) {
+        if (!$Root -or !(Test-Path -LiteralPath $Root)) {
+            continue
+        }
+
+        $PkgDirs = Get-ChildItem -LiteralPath $Root -Directory -Filter 'Builtbybel.FluentCleaner*' -ErrorAction SilentlyContinue
+        foreach ($Dir in $PkgDirs) {
+            $Found = Get-ChildItem -LiteralPath $Dir.FullName `
+                -Filter 'FluentCleaner.exe' -File -Recurse -ErrorAction SilentlyContinue |
+                Select-Object -First 1
+            if ($Found) {
+                return $Found.FullName
+            }
+        }
+    }
+
+    # 2. Check standard manual install directories
+    $ManualPaths = @(
+        "$env:ProgramFiles\FluentCleaner\FluentCleaner.exe",
+        "${env:ProgramFiles(x86)}\FluentCleaner\FluentCleaner.exe",
+        "$env:LOCALAPPDATA\Programs\FluentCleaner\FluentCleaner.exe",
+        "$env:LOCALAPPDATA\FluentCleaner\FluentCleaner.exe"
+    )
+
+    foreach ($Path in $ManualPaths) {
+        if ($Path -and (Test-Path -LiteralPath $Path)) {
+            return $Path
+        }
+    }
+
+    # 3. Fallback to WinGet Links symlink
+    $LinkPaths = @(
+        "$env:LOCALAPPDATA\Microsoft\WinGet\Links\FluentCleaner.exe",
+        "$env:ProgramFiles\WinGet\Links\FluentCleaner.exe"
+    )
+
+    foreach ($Path in $LinkPaths) {
+        if ($Path -and (Test-Path -LiteralPath $Path)) {
+            return $Path
+        }
+    }
+
+    return $null
+}
 
 function Find-UniKeyExecutable {
 
@@ -561,7 +628,18 @@ function Get-InstalledAppInfo {
         }
     }
 
-    # 2. Check PaperBat portable directory for any PaperBat executable
+    # 2. Check FluentCleaner portable package paths
+    if ($App.Id -eq 'Builtbybel.FluentCleaner') {
+        $FcExe = Find-FluentCleanerExecutable
+        if ($FcExe) {
+            return [PSCustomObject]@{
+                Installed = $true
+                Source    = "FluentCleaner: $FcExe"
+            }
+        }
+    }
+
+    # 3. Check PaperBat portable directory for any PaperBat executable
     if ($App.Id -eq 'PAPERBAT_GITHUB' -and (Test-Path -LiteralPath $PaperBatPortableDir)) {
         $PortableExe = Get-ChildItem -LiteralPath $PaperBatPortableDir `
             -Filter '*.exe' -File -Recurse -ErrorAction SilentlyContinue |
@@ -578,7 +656,7 @@ function Get-InstalledAppInfo {
         }
     }
 
-    # 3. Check Windows Uninstall Registry keys (64-bit, 32-bit, current user)
+    # 4. Check Windows Uninstall Registry keys (64-bit, 32-bit, current user)
     if ($App.RegistryPattern) {
 
         $UninstallRoots = @(
@@ -623,7 +701,7 @@ function Get-InstalledAppInfo {
         }
     }
 
-    # 4. Extra check for UniKey via Start Menu / WinGet Packages
+    # 5. Extra check for UniKey via Start Menu / WinGet Packages
     if ($App.Id -eq 'UniKey.UniKey') {
         $UniKeyExe = Find-UniKeyExecutable
         if ($UniKeyExe) {
@@ -634,7 +712,7 @@ function Get-InstalledAppInfo {
         }
     }
 
-    # 5. Fallback: check WinGet package list (WinGet apps only)
+    # 6. Fallback: check WinGet package list (WinGet apps only)
     if ($App.Id -notin @('FONT_CUSTOM', 'PAPERBAT_GITHUB')) {
         if (Test-WingetInstalled -PackageId $App.Id) {
             return [PSCustomObject]@{
@@ -647,6 +725,121 @@ function Get-InstalledAppInfo {
     return [PSCustomObject]@{
         Installed = $false
         Source    = ''
+    }
+}
+
+# ---------------- FLUENTCLEANER RUNTIME & SHORTCUTS ---------
+
+function Ensure-WindowsAppRuntime2 {
+
+    Show-Status 'Checking Windows App Runtime 2.x for FluentCleaner...'
+
+    try {
+        $RuntimePkg = Get-AppxPackage -Name 'Microsoft.WindowsAppRuntime.2*' -ErrorAction SilentlyContinue |
+            Sort-Object Version -Descending | Select-Object -First 1
+
+        if (!$RuntimePkg) {
+            $RuntimePkg = Get-AppxPackage -AllUsers -Name 'Microsoft.WindowsAppRuntime.2*' -ErrorAction SilentlyContinue |
+                Sort-Object Version -Descending | Select-Object -First 1
+        }
+
+        if ($RuntimePkg) {
+            Write-Log "Windows App Runtime detected: $($RuntimePkg.Name) ($($RuntimePkg.Version))"
+            return
+        }
+
+        Show-Status 'Installing Windows App Runtime 2.x...'
+
+        $InstallRt = Invoke-Winget -Arguments @(
+            'install',
+            '--id', 'Microsoft.WindowsAppRuntime.2',
+            '--exact',
+            '--source', 'winget',
+            '--silent',
+            '--accept-package-agreements',
+            '--accept-source-agreements',
+            '--disable-interactivity'
+        )
+
+        if ($InstallRt.ExitCode -eq 0) {
+            Add-Result 'Windows App Runtime 2.x' 'SUCCESS' 'Installed dependency for FluentCleaner.'
+        }
+        elseif ($InstallRt.ExitCode -eq -1978335189) {
+            Write-Log 'Windows App Runtime 2.x already satisfied.'
+        }
+        else {
+            Add-Result 'Windows App Runtime 2.x' 'CHECK' "Exit code: $($InstallRt.ExitCode). Install manually if FluentCleaner does not start."
+        }
+    }
+    catch {
+        Write-Log "Windows App Runtime check warning: $($_.Exception.Message)" 'WARNING'
+        Add-Result 'Windows App Runtime 2.x' 'CHECK' $_.Exception.Message
+    }
+}
+
+function Create-FluentCleanerShortcuts {
+
+    Show-Status 'Checking FluentCleaner Start Menu & Desktop shortcuts...'
+
+    try {
+
+        $ExePath = Find-FluentCleanerExecutable
+
+        if (!$ExePath -or !(Test-Path -LiteralPath $ExePath)) {
+            throw 'FluentCleaner.exe could not be located.'
+        }
+
+        $StartPrograms = [Environment]::GetFolderPath('Programs')
+        $Desktop = [Environment]::GetFolderPath('Desktop')
+
+        $Targets = @()
+        if ($StartPrograms -and (Test-Path -LiteralPath $StartPrograms)) {
+            $Targets += [PSCustomObject]@{ Label = 'Start Menu'; Path = (Join-Path $StartPrograms 'FluentCleaner.lnk') }
+        }
+        if ($Desktop -and (Test-Path -LiteralPath $Desktop)) {
+            $Targets += [PSCustomObject]@{ Label = 'Desktop'; Path = (Join-Path $Desktop 'FluentCleaner.lnk') }
+        }
+
+        if ($Targets.Count -eq 0) {
+            throw 'Neither Start Menu nor Desktop folder was found.'
+        }
+
+        $Shell = New-Object -ComObject WScript.Shell
+        $CreatedLabels = @()
+
+        foreach ($Item in $Targets) {
+            $NeedsCreate = $true
+
+            if (Test-Path -LiteralPath $Item.Path) {
+                try {
+                    $Existing = $Shell.CreateShortcut($Item.Path)
+                    if ($Existing.TargetPath -ieq $ExePath) {
+                        $NeedsCreate = $false
+                    }
+                }
+                catch {}
+            }
+
+            if ($NeedsCreate) {
+                $Shortcut = $Shell.CreateShortcut($Item.Path)
+                $Shortcut.TargetPath = $ExePath
+                $Shortcut.WorkingDirectory = Split-Path $ExePath
+                $Shortcut.IconLocation = "$ExePath,0"
+                $Shortcut.Description = 'FluentCleaner - Windows System Cleaner'
+                $Shortcut.Save()
+                $CreatedLabels += $Item.Label
+            }
+        }
+
+        if ($CreatedLabels.Count -gt 0) {
+            Add-Result 'FluentCleaner Shortcut' 'SUCCESS' ("Created ({0}) -> {1}" -f ($CreatedLabels -join ', '), $ExePath)
+        }
+        else {
+            Add-Result 'FluentCleaner Shortcut' 'SKIPPED' 'Start Menu and Desktop shortcuts already exist.'
+        }
+    }
+    catch {
+        Add-Result 'FluentCleaner Shortcut' 'FAILED' $_.Exception.Message
     }
 }
 
@@ -1107,6 +1300,23 @@ function Run-SelectedApps {
         }
         else {
             Install-WingetApp -App $App
+        }
+    }
+
+    $FluentApp = $Selection |
+        Where-Object { $_.Id -eq 'Builtbybel.FluentCleaner' } |
+        Select-Object -First 1
+
+    if ($FluentApp) {
+
+        $FluentCheck = Get-InstalledAppInfo -App $FluentApp
+
+        if ($FluentCheck.Installed) {
+            Ensure-WindowsAppRuntime2
+            Create-FluentCleanerShortcuts
+        }
+        else {
+            Add-Result 'FluentCleaner Shortcut' 'SKIPPED' 'FluentCleaner installation not verified.'
         }
     }
 
