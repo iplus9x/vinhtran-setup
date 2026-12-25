@@ -37,6 +37,10 @@ if (!(Test-Administrator)) {
 
 # ---------------- CONFIGURATION -----------------------------
 
+$PaperBatRepo = 'TargetZero1/paperbat'
+$PaperBatTag = 'v1.1.4'
+$PaperBatPortableDir = Join-Path $env:LOCALAPPDATA 'Programs\PaperBat'
+
 $AppList = @(
     [PSCustomObject]@{
         Number          = 1
@@ -80,13 +84,14 @@ $AppList = @(
     }
     [PSCustomObject]@{
         Number          = 5
-        Name            = 'SumatraPDF'
-        Id              = 'SumatraPDF.SumatraPDF'
-        RegistryPattern = '^SumatraPDF(\s|$)'
+        Name            = 'PaperBat'
+        Id              = 'PAPERBAT_GITHUB'
+        RegistryPattern = '^PaperBat(\s|$)'
         ExePaths        = @(
-            "$env:ProgramFiles\SumatraPDF\SumatraPDF.exe",
-            "${env:ProgramFiles(x86)}\SumatraPDF\SumatraPDF.exe",
-            "$env:LOCALAPPDATA\SumatraPDF\SumatraPDF.exe"
+            "$env:ProgramFiles\PaperBat\PaperBat.exe",
+            "${env:ProgramFiles(x86)}\PaperBat\PaperBat.exe",
+            "$env:LOCALAPPDATA\Programs\PaperBat\PaperBat.exe",
+            "$env:LOCALAPPDATA\PaperBat\PaperBat.exe"
         )
     }
     [PSCustomObject]@{
@@ -348,6 +353,8 @@ function Install-WinGet {
 
 function Initialize-System {
 
+    param([bool]$NeedWinget = $true)
+
     Show-Status 'Checking Windows environment...'
 
     $OS = Get-CimInstance Win32_OperatingSystem
@@ -360,7 +367,7 @@ function Initialize-System {
         throw '64-bit Windows is required.'
     }
 
-    if ([version]$OS.Version -lt [version]'10.0.17763') {
+    if ($NeedWinget -and ([version]$OS.Version -lt [version]'10.0.17763')) {
         throw 'Windows build 17763 or later is required for WinGet.'
     }
 
@@ -370,8 +377,6 @@ function Initialize-System {
 
     Write-Log "Operating System: $($OS.Caption)"
     Write-Log "Windows Version: $($OS.Version)"
-
-    Install-WinGet | Out-Null
 
     Show-Status 'Checking Internet connection...'
 
@@ -397,22 +402,27 @@ function Initialize-System {
         throw 'Internet connection is unavailable.'
     }
 
-    Show-Status 'Checking WinGet sources...'
+    if ($NeedWinget) {
 
-    $SourceResult = & $script:WingetPath source update `
-        --disable-interactivity 2>&1
+        Install-WinGet | Out-Null
 
-    $SourceCode = $LASTEXITCODE
+        Show-Status 'Checking WinGet sources...'
 
-    foreach ($Line in $SourceResult) {
-        Write-Log "SOURCE: $Line"
+        $SourceResult = & $script:WingetPath source update `
+            --disable-interactivity 2>&1
+
+        $SourceCode = $LASTEXITCODE
+
+        foreach ($Line in $SourceResult) {
+            Write-Log "SOURCE: $Line"
+        }
+
+        if ($SourceCode -ne 0) {
+            Write-Log "WinGet source update returned: $SourceCode" 'WARNING'
+        }
+
+        Write-Log "WinGet ready: $(& $script:WingetPath --version)"
     }
-
-    if ($SourceCode -ne 0) {
-        Write-Log "WinGet source update returned: $SourceCode" 'WARNING'
-    }
-
-    Write-Log "WinGet ready: $(& $script:WingetPath --version)"
 }
 
 # ---------------- WINGET COMMAND -----------------------------
@@ -512,6 +522,10 @@ function Test-WingetInstalled {
 
     param([string]$PackageId)
 
+    if (!$script:WingetPath) {
+        return $false
+    }
+
     $Check = Invoke-Winget -Arguments @(
         'list',
         '--id', $PackageId,
@@ -547,7 +561,24 @@ function Get-InstalledAppInfo {
         }
     }
 
-    # 2. Check Windows Uninstall Registry keys (64-bit, 32-bit, current user)
+    # 2. Check PaperBat portable directory for any PaperBat executable
+    if ($App.Id -eq 'PAPERBAT_GITHUB' -and (Test-Path -LiteralPath $PaperBatPortableDir)) {
+        $PortableExe = Get-ChildItem -LiteralPath $PaperBatPortableDir `
+            -Filter '*.exe' -File -Recurse -ErrorAction SilentlyContinue |
+            Sort-Object -Property @(
+                @{ Expression = { if ($_.BaseName -match '(?i)paperbat') { 1 } else { 0 } }; Descending = $true },
+                @{ Expression = 'Length'; Descending = $true }
+            ) | Select-Object -First 1
+
+        if ($PortableExe) {
+            return [PSCustomObject]@{
+                Installed = $true
+                Source    = "Portable: $($PortableExe.FullName)"
+            }
+        }
+    }
+
+    # 3. Check Windows Uninstall Registry keys (64-bit, 32-bit, current user)
     if ($App.RegistryPattern) {
 
         $UninstallRoots = @(
@@ -592,7 +623,7 @@ function Get-InstalledAppInfo {
         }
     }
 
-    # 3. Extra check for UniKey via Start Menu / WinGet Packages
+    # 4. Extra check for UniKey via Start Menu / WinGet Packages
     if ($App.Id -eq 'UniKey.UniKey') {
         $UniKeyExe = Find-UniKeyExecutable
         if ($UniKeyExe) {
@@ -603,11 +634,13 @@ function Get-InstalledAppInfo {
         }
     }
 
-    # 4. Fallback: check WinGet package list
-    if (Test-WingetInstalled -PackageId $App.Id) {
-        return [PSCustomObject]@{
-            Installed = $true
-            Source    = "WinGet: $($App.Id)"
+    # 5. Fallback: check WinGet package list (WinGet apps only)
+    if ($App.Id -notin @('FONT_CUSTOM', 'PAPERBAT_GITHUB')) {
+        if (Test-WingetInstalled -PackageId $App.Id) {
+            return [PSCustomObject]@{
+                Installed = $true
+                Source    = "WinGet: $($App.Id)"
+            }
         }
     }
 
@@ -681,6 +714,203 @@ function Install-WingetApp {
     }
     catch {
         Add-Result $App.Name 'FAILED' $_.Exception.Message
+    }
+}
+
+# ---------------- PAPERBAT GITHUB SILENT INSTALLER ----------
+
+function Install-PaperBat {
+
+    param([PSCustomObject]$App)
+
+    Show-Status "Checking $($App.Name)..."
+
+    $PaperBatWorkDir = Join-Path $WorkFolder ('PaperBat_' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
+
+    try {
+
+        $Check = Get-InstalledAppInfo -App $App
+
+        if ($Check.Installed) {
+            Write-Host "  [SKIP] $($App.Name) is already installed ($($Check.Source))." -ForegroundColor Yellow
+            Add-Result $App.Name 'SKIPPED' "Already installed ($($Check.Source))."
+            return
+        }
+
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        $ApiUrl = "https://api.github.com/repos/$PaperBatRepo/releases/tags/$PaperBatTag"
+        $Headers = @{ 'User-Agent' = 'VINHTRAN-SETUP-PowerShell' }
+
+        Show-Status "Fetching $($App.Name) $PaperBatTag from GitHub..."
+
+        $Release = Invoke-RestMethod -Uri $ApiUrl -Headers $Headers -TimeoutSec 30
+        $Assets = @($Release.assets)
+
+        if ($Assets.Count -eq 0) {
+            throw 'No downloadable assets found in GitHub release.'
+        }
+
+        # Filter Windows GUI assets and exclude CLI/non-Windows binaries
+        $WinAssets = @($Assets | Where-Object {
+            $_.name -match '\.(exe|msi|zip)$' -and
+            $_.name -notmatch '(?i)(linux|macos|darwin|osx|ubuntu|debian|appimage|dmg|pkg|android|ios|arm64|aarch64|cli|\.sha256|\.sig)'
+        })
+
+        if ($WinAssets.Count -eq 0) {
+            $Available = ($Assets | ForEach-Object { $_.name }) -join ', '
+            throw "No compatible Windows asset found. Available: $Available"
+        }
+
+        # Prioritize MSI (native silent /qn), then NSIS setup.exe (/S), then portable
+        $SelectedAsset = $WinAssets | Sort-Object -Property @{
+            Expression = {
+                $Score = 0
+                $Name = $_.name
+                if ($Name -match '(?i)\.msi$') { $Score += 100 }
+                elseif ($Name -match '(?i)(setup|install)' -and $Name -match '(?i)\.exe$') { $Score += 90 }
+                elseif ($Name -match '(?i)\.exe$' -and $Name -notmatch '(?i)portable') { $Score += 70 }
+                elseif ($Name -match '(?i)\.zip$') { $Score += 60 }
+                elseif ($Name -match '(?i)portable.*\.exe$') { $Score += 50 }
+
+                if ($Name -match '(?i)(x64|win64|amd64|64bit|x86_64)') { $Score += 20 }
+                if ($Name -match '(?i)(win|windows|en-us)') { $Score += 10 }
+                if ($Name -match '(?i)(x86|32bit|win32)') { $Score -= 10 }
+                $Score
+            }
+            Descending = $true
+        } | Select-Object -First 1
+
+        Write-Log "PaperBat selected asset: $($SelectedAsset.name) ($($SelectedAsset.size) bytes)"
+
+        New-Item -ItemType Directory -Path $PaperBatWorkDir -Force | Out-Null
+        $DownloadPath = Join-Path $PaperBatWorkDir $SelectedAsset.name
+
+        Show-Status "Downloading $($SelectedAsset.name)..."
+
+        Invoke-WebRequest -Uri $SelectedAsset.browser_download_url `
+            -OutFile $DownloadPath `
+            -Headers $Headers `
+            -UseBasicParsing `
+            -TimeoutSec 300
+
+        if (!(Test-Path -LiteralPath $DownloadPath) -or (Get-Item -LiteralPath $DownloadPath).Length -eq 0) {
+            throw 'Downloaded file is missing or empty.'
+        }
+
+        Show-Status "Installing $($App.Name) silently..."
+
+        $Ext = [System.IO.Path]::GetExtension($DownloadPath).ToLowerInvariant()
+        $InstallMode = ''
+        $InstalledExe = $null
+
+        if ($Ext -eq '.msi') {
+            $InstallMode = 'MSI (Silent)'
+            $Proc = Start-Process -FilePath 'msiexec.exe' `
+                -ArgumentList "/i `"$DownloadPath`" /qn /norestart" `
+                -PassThru -Wait
+            if ($Proc.ExitCode -notin @(0, 3010)) {
+                throw "MSI silent installer exited with code $($Proc.ExitCode)."
+            }
+        }
+        elseif ($Ext -eq '.exe') {
+            if ($SelectedAsset.name -match '(?i)portable') {
+                $InstallMode = 'PORTABLE'
+                New-Item -ItemType Directory -Path $PaperBatPortableDir -Force | Out-Null
+                $InstalledExe = Join-Path $PaperBatPortableDir $SelectedAsset.name
+                Copy-Item -LiteralPath $DownloadPath -Destination $InstalledExe -Force
+            }
+            else {
+                # Tauri 2 NSIS silent switch (case-sensitive /S)
+                $InstallMode = 'EXE (Silent)'
+                $Proc = Start-Process -FilePath $DownloadPath `
+                    -ArgumentList '/S' `
+                    -PassThru -Wait
+                if ($Proc.ExitCode -ne 0) {
+                    throw "EXE silent installer exited with code $($Proc.ExitCode)."
+                }
+            }
+        }
+        elseif ($Ext -eq '.zip') {
+            $ExtractTemp = Join-Path $PaperBatWorkDir 'extracted'
+            Expand-Archive -LiteralPath $DownloadPath -DestinationPath $ExtractTemp -Force
+
+            $InnerInstaller = Get-ChildItem -LiteralPath $ExtractTemp -Recurse -File |
+                Where-Object { $_.Name -match '(?i)(setup|install).*\.exe$|\.msi$' } |
+                Select-Object -First 1
+
+            if ($InnerInstaller) {
+                if ($InnerInstaller.Extension -ieq '.msi') {
+                    $InstallMode = 'MSI (Silent)'
+                    $Proc = Start-Process -FilePath 'msiexec.exe' `
+                        -ArgumentList "/i `"$($InnerInstaller.FullName)`" /qn /norestart" `
+                        -PassThru -Wait
+                    if ($Proc.ExitCode -notin @(0, 3010)) {
+                        throw "MSI silent installer exited with code $($Proc.ExitCode)."
+                    }
+                }
+                else {
+                    $InstallMode = 'EXE (Silent)'
+                    $Proc = Start-Process -FilePath $InnerInstaller.FullName `
+                        -ArgumentList '/S' `
+                        -PassThru -Wait
+                    if ($Proc.ExitCode -ne 0) {
+                        throw "EXE silent installer exited with code $($Proc.ExitCode)."
+                    }
+                }
+            }
+            else {
+                $InstallMode = 'PORTABLE'
+                if (Test-Path -LiteralPath $PaperBatPortableDir) {
+                    Remove-Item -LiteralPath $PaperBatPortableDir -Recurse -Force
+                }
+                New-Item -ItemType Directory -Path $PaperBatPortableDir -Force | Out-Null
+                Copy-Item -Path (Join-Path $ExtractTemp '*') -Destination $PaperBatPortableDir -Recurse -Force
+
+                $MainExe = Get-ChildItem -LiteralPath $PaperBatPortableDir -Filter '*.exe' -Recurse -File |
+                    Sort-Object -Property @(
+                        @{ Expression = { if ($_.BaseName -match '(?i)paperbat') { 1 } else { 0 } }; Descending = $true },
+                        @{ Expression = 'Length'; Descending = $true }
+                    ) | Select-Object -First 1
+
+                if (!$MainExe) {
+                    throw 'Extracted ZIP archive contains no .exe file.'
+                }
+                $InstalledExe = $MainExe.FullName
+            }
+        }
+
+        if ($InstallMode -eq 'PORTABLE' -and $InstalledExe) {
+            $Desktop = [Environment]::GetFolderPath('Desktop')
+            if ($Desktop -and (Test-Path -LiteralPath $Desktop)) {
+                $Shell = New-Object -ComObject WScript.Shell
+                $ShortcutPath = Join-Path $Desktop 'PaperBat.lnk'
+                $Shortcut = $Shell.CreateShortcut($ShortcutPath)
+                $Shortcut.TargetPath = $InstalledExe
+                $Shortcut.WorkingDirectory = Split-Path $InstalledExe
+                $Shortcut.Description = 'PaperBat PDF Reader'
+                $Shortcut.Save()
+            }
+            Add-Result $App.Name 'SUCCESS' "Portable installed ($InstalledExe)."
+            return
+        }
+
+        Start-Sleep -Seconds 2
+        $Verify = Get-InstalledAppInfo -App $App
+
+        if ($Verify.Installed) {
+            Add-Result $App.Name 'SUCCESS' "Installed ($InstallMode) and verified ($($Verify.Source))."
+        }
+        else {
+            Add-Result $App.Name 'CHECK' "Installer ($($SelectedAsset.name)) completed. Verify manually."
+        }
+    }
+    catch {
+        Add-Result $App.Name 'FAILED' $_.Exception.Message
+    }
+    finally {
+        if (Test-Path -LiteralPath $PaperBatWorkDir) {
+            Remove-Item -LiteralPath $PaperBatWorkDir -Recurse -Force -ErrorAction SilentlyContinue
+        }
     }
 }
 
@@ -851,8 +1081,12 @@ function Run-SelectedApps {
     Write-Host '                      VINHTRAN SETUP' -ForegroundColor White
     Write-Host '============================================================' -ForegroundColor Cyan
 
+    $NeedWinget = @(
+        $Selection | Where-Object { $_.Id -notin @('FONT_CUSTOM', 'PAPERBAT_GITHUB') }
+    ).Count -gt 0
+
     try {
-        Initialize-System
+        Initialize-System -NeedWinget $NeedWinget
     }
     catch {
         Write-Host ''
@@ -867,6 +1101,9 @@ function Run-SelectedApps {
 
         if ($App.Id -eq 'FONT_CUSTOM') {
             Install-CustomFont
+        }
+        elseif ($App.Id -eq 'PAPERBAT_GITHUB') {
+            Install-PaperBat -App $App
         }
         else {
             Install-WingetApp -App $App
